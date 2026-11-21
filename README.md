@@ -95,6 +95,11 @@ paj --help
 
 Set `PAJ_PROJECT_DIRS` to comma-separated project search roots; the default is `~/Development`.
 
+If Pi reports that the editor socket path is too long, use a shorter shared private
+`PAJ_RUNTIME_DIR` for the editor bridge. Session discovery and messaging remain available even
+when the editor bridge cannot start. JSON session listings omit `bridgeSocket` if no socket node
+exists at the registered path. A listed node is not a guarantee that a listener is responding.
+
 ### Read received messages in pages
 
 ```sh

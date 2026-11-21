@@ -229,7 +229,10 @@ export default function pajExtension(pi: ExtensionAPI) {
   const inspectionRegistry: InspectionRegistry = {
     listSessions: async () => {
       if (!inspectionContext || shuttingDown) throw new Error("Paj inspection is unavailable");
-      return JSON.parse(await execPaj(["--json", "session", "list", "--all"], inspectionContext.cwd));
+      return JSON.parse(await execPaj(
+        ["--json", "session", "list", "--all", "--registered-bridge-paths"],
+        inspectionContext.cwd,
+      ));
     },
     listSpawns: async () => {
       if (!inspectionContext || shuttingDown) throw new Error("Paj inspection is unavailable");
@@ -555,30 +558,28 @@ export default function pajExtension(pi: ExtensionAPI) {
       restoredRegistrationId = undefined;
     }
     session ??= JSON.parse(await execPaj(args, ctx.cwd)) as PajSession;
-    if (!session.bridgeSocket) {
-      await execPaj(["session", "unregister", session.id], ctx.cwd).catch(
-        () => undefined,
-      );
-      throw new Error("paj session did not advertise a bridge socket");
-    }
-    const nextBridge = new BridgeServer({
-      isIdle: () => ctx.isIdle() && !externalSession.isReserved(),
-      sendRequest: sendEditorRequest,
-      cancelRequest: () => ctx.abort(),
-      setRequestToolsActive: (request) => {
-        setRequestToolsActive(request);
-        externalSession.notify();
-      },
-    });
     try {
+      if (!session.bridgeSocket) {
+        throw new Error("no editor socket path fits; shorten PAJ_RUNTIME_DIR");
+      }
+      const nextBridge = new BridgeServer({
+        isIdle: () => ctx.isIdle() && !externalSession.isReserved(),
+        sendRequest: sendEditorRequest,
+        cancelRequest: () => ctx.abort(),
+        setRequestToolsActive: (request) => {
+          setRequestToolsActive(request);
+          externalSession.notify();
+        },
+      });
       await nextBridge.start(session.bridgeSocket);
+      bridge = nextBridge;
     } catch (error) {
-      await execPaj(["session", "unregister", session.id], ctx.cwd).catch(
-        () => undefined,
-      );
-      throw error;
+      console.error("paj editor bridge unavailable", error);
+      if (ctx.hasUI) {
+        const detail = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Paj editor bridge unavailable: ${detail}`, "warning");
+      }
     }
-    bridge = nextBridge;
     activeSessionId = session.id;
     externalSession.update(session);
     registeredName = session.name;
@@ -606,6 +607,7 @@ export default function pajExtension(pi: ExtensionAPI) {
       await queueStatusUpdate(ctx, desiredStatus);
     }
     inspectionContext = ctx;
+    if (!session.bridgeSocket) return;
     const registered = session;
     const nextInspection = new InspectionServer({
       registry: inspectionRegistry,

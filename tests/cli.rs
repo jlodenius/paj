@@ -7,7 +7,7 @@ use std::thread;
 use paj::project::Project;
 use paj::registry::{Message, MessageKind, Registration, Registry, Session};
 use paj::subagent::{SpawnRecord, SpawnStore, TaskState};
-use tempfile::{TempDir, tempdir};
+use tempfile::{TempDir, tempdir, tempdir_in};
 use uuid::Uuid;
 
 fn paj() -> Command {
@@ -16,7 +16,7 @@ fn paj() -> Command {
 
 #[test]
 fn register_outputs_session_as_json() {
-    let runtime = tempdir().expect("runtime directory should be created");
+    let runtime = tempdir_in("/tmp").expect("short runtime directory should be created");
     let project = tempdir().expect("project directory should be created");
     let output = paj()
         .current_dir(project.path())
@@ -49,6 +49,60 @@ fn register_outputs_session_as_json() {
             .and_then(|path| path.file_name()),
         Some(std::ffi::OsStr::new("bridge.sock"))
     );
+}
+
+#[test]
+fn session_discovery_does_not_advertise_an_unbound_editor_socket() {
+    let runtime = tempdir_in("/tmp").expect("short runtime directory should be created");
+    let project = tempdir().unwrap();
+    let run = |root: &Path, args: &[&str]| {
+        let output = paj()
+            .current_dir(project.path())
+            .env("PAJ_RUNTIME_DIR", root)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let pid = std::process::id().to_string();
+    let register = |root: &Path| run(root, &["session", "register", "--pid", &pid]);
+    let list = |root: &Path| run(root, &["session", "list", "--all"]);
+    let session = register(runtime.path());
+    let path = Path::new(session["bridgeSocket"].as_str().unwrap());
+    let limit: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
+    let extra = (limit + 1).saturating_sub(path.as_os_str().as_encoded_bytes().len());
+    assert!(extra >= 2, "test requires a short temporary directory");
+    let compact_runtime = runtime.path().join("x".repeat(extra - 1));
+    let compact = register(&compact_runtime);
+    let compact_socket = compact["bridgeSocket"].as_str().unwrap();
+    assert!(
+        Path::new(compact_socket)
+            .file_name()
+            .is_some_and(|name| name == "b")
+    );
+    let unbound = list(&compact_runtime);
+    assert_eq!(unbound[0]["id"], compact["id"]);
+    assert!(unbound[0].get("bridgeSocket").is_none());
+    let registered = run(
+        &compact_runtime,
+        &["session", "list", "--all", "--registered-bridge-paths"],
+    );
+    assert_eq!(registered[0]["bridgeSocket"], compact_socket);
+    let _listener = UnixListener::bind(compact_socket).unwrap();
+    assert_eq!(list(&compact_runtime)[0]["bridgeSocket"], compact_socket);
+
+    let long_runtime = runtime.path().join("x".repeat(128));
+    let long = register(&long_runtime);
+    assert!(long.get("bridgeSocket").is_none());
+    let sessions = list(&long_runtime);
+    assert_eq!(sessions[0]["id"], long["id"]);
+    assert!(sessions[0].get("bridgeSocket").is_none());
 }
 
 #[test]

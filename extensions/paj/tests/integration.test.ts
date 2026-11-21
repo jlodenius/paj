@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,8 +27,10 @@ hooks.deregister();
 
 type Item = Record<string, any>;
 
-async function harness(options: { child?: boolean; busy?: boolean } = {}) {
+async function harness(options: { child?: boolean; busy?: boolean; longBridgePath?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "paj-integration-"));
+  const bridgeDirectory = options.longBridgePath ? join(directory, "private-".repeat(16)) : directory;
+  if (options.longBridgePath) await mkdir(bridgeDirectory, { mode: 0o700 });
   const env = { ...process.env };
   process.env.PI_CODING_AGENT_DIR = directory;
   if (options.child) process.env.PAJ_SPAWN_ID = "spawn";
@@ -135,7 +137,7 @@ async function harness(options: { child?: boolean; busy?: boolean } = {}) {
           ...(options.child ? { parentPiSessionId: "parent" } : {}),
           status: "idle",
           model: value("--model"),
-          bridgeSocket: join(directory, "bridge.sock"),
+          bridgeSocket: join(bridgeDirectory, "bridge.sock"),
         };
         response = session;
       } else if (parts[0] === "session" && parts[1] === "show") {
@@ -292,6 +294,22 @@ test("model changes are published to Paj rather than leaving launch metadata sta
           "session model session claude-bridge/claude-opus-5",
       ),
     );
+  } finally {
+    await h.close();
+  }
+});
+
+test("messaging stays registered when the editor socket path cannot be bound", async (t) => {
+  const errors = t.mock.method(console, "error", () => undefined);
+  const h = await harness({ longBridgePath: true });
+  try {
+    h.setInbox([{ id: "received", kind: "update", from: { name: "child" }, text: "done" }]);
+    await h.poll();
+    assert.deepEqual(h.messages[0]?.details.messageIds, ["received"]);
+    assert.deepEqual(h.inbox(), []);
+    assert.ok(!h.calls.some(({ args }) => args[0] === "session" && args[1] === "unregister"));
+    const diagnostic = errors.mock.calls.find(({ arguments: [message] }) => message === "paj editor bridge unavailable");
+    assert.match(String(diagnostic?.arguments[1]), /shorten PAJ_RUNTIME_DIR/);
   } finally {
     await h.close();
   }

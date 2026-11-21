@@ -75,6 +75,10 @@ export class BridgeServer {
     if (this.server) {
       throw new Error("bridge server is already running");
     }
+    const maxPathBytes = process.platform === "linux" ? 107 : 103;
+    if (Buffer.byteLength(socketPath) > maxPathBytes) {
+      throw new Error("editor socket path too long; shorten PAJ_RUNTIME_DIR");
+    }
     await removeStaleSocket(socketPath);
     const server = createServer((socket) => this.handleConnection(socket));
     await new Promise<void>((resolve, reject) => {

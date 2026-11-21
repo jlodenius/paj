@@ -38,7 +38,7 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub status: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge_socket: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captain_inspection: Option<Uuid>,
@@ -188,7 +188,7 @@ impl Registry {
         let _protocol = lock_protocol(&self.root)?;
         let session_dir = self.session_dir(&session.project_id, session.id);
         let mut session = session;
-        session.bridge_socket = Some(session_dir.join("bridge.sock"));
+        session.bridge_socket = editor_socket_path(&session_dir);
         fs::create_dir_all(&session_dir)?;
         let lock = create_lock(&session_dir)?;
         lock.lock_exclusive()?;
@@ -676,6 +676,14 @@ impl Registry {
         }
         Err(RegistryError::SessionNotFound(id))
     }
+}
+
+fn editor_socket_path(session_dir: &Path) -> Option<PathBuf> {
+    let limit = if cfg!(target_os = "linux") { 107 } else { 103 };
+    ["bridge.sock", "b"]
+        .into_iter()
+        .map(|name| session_dir.join(name))
+        .find(|path| path.as_os_str().as_encoded_bytes().len() <= limit)
 }
 
 pub(crate) fn lock_protocol(root: &Path) -> Result<File, RegistryError> {

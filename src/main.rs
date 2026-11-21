@@ -179,6 +179,9 @@ enum SessionCommands {
     List {
         #[arg(long)]
         all: bool,
+        /// Include registered socket paths even without a socket node (for Paj inspection).
+        #[arg(long, hide = true)]
+        registered_bridge_paths: bool,
     },
     /// Show all metadata for a registered session.
     Show { id: Uuid },
@@ -437,16 +440,26 @@ fn run_session_command(registry: &Registry, command: SessionCommands, json: bool
             let session = registry.unregister(id)?;
             if json { print_json(&session) } else { Ok(()) }
         }
-        SessionCommands::List { all } => {
+        SessionCommands::List {
+            all,
+            registered_bridge_paths,
+        } => {
             let project = if all {
                 None
             } else {
                 Some(Project::discover(&env::current_dir()?)?)
             };
-            let sessions = registry.list_live(
+            let mut sessions = registry.list_live(
                 project.as_ref().map(|project| project.id.as_str()),
                 Duration::from_secs(60),
             )?;
+            if json && !registered_bridge_paths {
+                for session in &mut sessions {
+                    if !bridge_is_available(session) {
+                        session.bridge_socket = None;
+                    }
+                }
+            }
             print_sessions(&sessions, json, "No sessions found")
         }
         SessionCommands::Show { id } => {
