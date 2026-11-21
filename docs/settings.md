@@ -28,4 +28,15 @@ provider. Use `/subagent-model` in Pi to inspect the choice.
 
 ## Project search roots
 
-Set `PAJ_PROJECT_DIRS` to comma-separated project search roots; the default is `~/Development`.
+Set `projects.roots` in [`paj.json`](../README.md#shared-settings) to resolve projects by name:
+
+```json
+{
+  "projects": {
+    "roots": ["~/src", "/srv/projects"]
+  }
+}
+```
+
+Use absolute paths or paths starting with `~/`. If roots are omitted or empty, Paj does not
+search any directories. Absolute project paths still work.

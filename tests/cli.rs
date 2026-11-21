@@ -15,6 +15,83 @@ fn paj() -> Command {
 }
 
 #[test]
+fn project_search_requires_configured_roots_but_absolute_paths_still_work() {
+    let home = tempdir().unwrap();
+    let project = home.path().join("Development/group/example");
+    let comma_root = home.path().join("projects,work");
+    let second_project = comma_root.join("another-example");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&second_project).unwrap();
+    let resolve = |reference: &str, agent_dir: Option<&str>| {
+        let mut command = paj();
+        command
+            .env("HOME", home.path())
+            .env("PAJ_PROJECT_DIRS", home.path().join("Development"))
+            .env_remove("PI_CODING_AGENT_DIR")
+            .args(["--json", "project", "resolve", reference]);
+        if let Some(dir) = agent_dir {
+            command.env("PI_CODING_AGENT_DIR", dir);
+        }
+        command.output().unwrap()
+    };
+    let default_agent = home.path().join(".pi/agent");
+    std::fs::create_dir_all(&default_agent).unwrap();
+    let output = resolve("example", None);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("set projects.roots in paj.json"));
+    for config in [r#"{"voice": {}}"#, r#"{"projects": {"roots": []}}"#] {
+        std::fs::write(default_agent.join("paj.json"), config).unwrap();
+        assert!(!resolve("example", None).status.success());
+    }
+    assert!(resolve(project.to_str().unwrap(), None).status.success());
+
+    std::fs::write(
+        default_agent.join("paj.json"),
+        r#"{"subagents": {}, "projects": {"roots": ["~/Development"]}}"#,
+    )
+    .unwrap();
+    let output = resolve("example", None);
+    assert!(output.status.success(), "{:?}", output);
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["root"], project.to_str().unwrap());
+
+    let custom_agent = home.path().join("custom-agent");
+    std::fs::create_dir_all(&custom_agent).unwrap();
+    std::fs::write(
+        custom_agent.join("paj.json"),
+        serde_json::to_vec(&serde_json::json!({ "projects": { "roots": [comma_root] } })).unwrap(),
+    )
+    .unwrap();
+    let output = resolve("another-example", Some("~/custom-agent"));
+    assert!(output.status.success(), "{:?}", output);
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["root"], second_project.to_str().unwrap());
+    assert!(!resolve("example", Some("~/custom-agent")).status.success());
+}
+
+#[test]
+fn invalid_project_settings_report_the_config_path() {
+    let agent = tempdir().unwrap();
+    let path = agent.path().join("paj.json");
+    for config in [
+        r#"{"projects": {"roots": "~/src"}}"#,
+        r#"{"projects": {"roots": ["relative"]}}"#,
+        r#"{"projects": {"root": []}}"#,
+        "not json",
+    ] {
+        std::fs::write(&path, config).unwrap();
+        let output = paj()
+            .env("PI_CODING_AGENT_DIR", agent.path())
+            .args(["project", "resolve", "example"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(path.to_str().unwrap()), "{error}");
+    }
+}
+
+#[test]
 fn register_outputs_session_as_json() {
     let runtime = tempdir_in("/tmp").expect("short runtime directory should be created");
     let project = tempdir().expect("project directory should be created");

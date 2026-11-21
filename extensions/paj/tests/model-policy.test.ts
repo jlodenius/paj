@@ -85,6 +85,7 @@ test("Paj leaves addon section validation to its owners", (t) => {
 
 for (const config of [
   {},
+  { projects: { roots: ["~/src"] } },
   { subagents: {} },
   { subagents: { model: {} } },
   { subagents: { model: { provider: "same" } } },

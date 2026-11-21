@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -31,7 +31,14 @@ impl Project {
     }
 
     pub fn resolve(reference: &str) -> Result<Self, ProjectError> {
-        Self::resolve_in(reference, project_search_roots()?)
+        if reference.trim().is_empty() || Path::new(reference.trim()).is_absolute() {
+            return Self::resolve_in(reference, Vec::new());
+        }
+        let roots = project_search_roots()?;
+        if roots.is_empty() {
+            return Err(ProjectError::NoSearchRoots);
+        }
+        Self::resolve_in(reference, roots)
     }
 
     pub fn resolve_in(reference: &str, roots: Vec<PathBuf>) -> Result<Self, ProjectError> {
@@ -97,30 +104,64 @@ impl Project {
     }
 }
 
+#[derive(Deserialize)]
+struct PajConfig {
+    #[serde(default)]
+    projects: ProjectSettings,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectSettings {
+    #[serde(default)]
+    roots: Vec<PathBuf>,
+}
+
 fn project_search_roots() -> Result<Vec<PathBuf>, ProjectError> {
-    let configured = env::var("PAJ_PROJECT_DIRS").unwrap_or_default();
-    let values = if configured.trim().is_empty() {
-        vec!["~/Development".to_owned()]
-    } else {
-        configured.split(',').map(str::to_owned).collect()
-    };
-    let home = env::var_os("HOME").map(PathBuf::from);
-    Ok(values
-        .into_iter()
-        .filter_map(|value| {
-            let value = value.trim();
-            if value.is_empty() {
-                return None;
+    let home = env::home_dir();
+    let home_path = || home.as_deref().ok_or(ProjectError::MissingHome);
+    let agent_dir = match env::var_os("PI_CODING_AGENT_DIR").filter(|value| !value.is_empty()) {
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            match dir.strip_prefix("~") {
+                Ok(tail) => home_path()?.join(tail),
+                Err(_) => dir,
             }
-            if value == "~" {
-                home.clone()
-            } else if let Some(rest) = value.strip_prefix("~/") {
-                home.as_ref().map(|path| path.join(rest))
+        }
+        None => home_path()?.join(".pi/agent"),
+    };
+    let path = agent_dir.join("paj.json");
+    let configuration_error = |source| ProjectError::Configuration {
+        path: path.clone(),
+        source,
+    };
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(configuration_error(error)),
+    };
+    let config: PajConfig = serde_json::from_slice(&bytes)
+        .map_err(|error| configuration_error(std::io::Error::from(error)))?;
+    config
+        .projects
+        .roots
+        .into_iter()
+        .map(|root| {
+            if root.is_absolute() {
+                Ok(root)
+            } else if let Ok(tail) = root.strip_prefix("~") {
+                Ok(home_path()?.join(tail))
             } else {
-                Some(PathBuf::from(value))
+                Err(configuration_error(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "projects.roots entries must be absolute or start with ~/: {}",
+                        root.display()
+                    ),
+                )))
             }
         })
-        .collect())
+        .collect()
 }
 
 fn canonical_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -185,6 +226,18 @@ fn git_root(cwd: &Path) -> Option<PathBuf> {
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
+    #[error(
+        "no project search roots configured; set projects.roots in paj.json or use an absolute path"
+    )]
+    NoSearchRoots,
+    #[error("cannot resolve the home directory for Paj project settings")]
+    MissingHome,
+    #[error("cannot read project settings from {path}: {source}")]
+    Configuration {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("project reference cannot be empty")]
     EmptyReference,
     #[error("no project exactly matches {0}")]

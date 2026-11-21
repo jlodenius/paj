@@ -50,7 +50,8 @@ the first session.
 Paj, Captain, and Voice use `~/.pi/agent/paj.json` (or `paj.json` in `PI_CODING_AGENT_DIR`).
 Merge the sections you need without replacing the others. Edit the source of a declaratively
 managed symlink.
-See [subagent model defaults](docs/settings.md#model-defaults).
+See [subagent model defaults](docs/settings.md#model-defaults) and
+[project search roots](docs/settings.md#project-search-roots).
 
 ## Shared runtime
 
