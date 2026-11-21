@@ -39,10 +39,16 @@ home.file.".pi/agent/skills/paj-subagents".source = "${inputs.paj}/skills/paj-su
 The flake includes `tmux` and Python 3. Rebuild NixOS, then run `/reload` in Pi. Skip `pi install`;
 Home Manager loads the extension and skills.
 
+## Send a first message
+
+Open two Pi sessions and run `/agent-name` in the first. In the second, run `/agents all` to find
+it, then use `/agent-send <agent> Hello from Paj` with its name. Check that the message arrives in
+the first session.
+
 ## Model defaults
 
-Subagents inherit the parent model by default. To route by model family, create
-`~/.pi/agent/paj.json` (or `paj.json` under `PI_CODING_AGENT_DIR`):
+Subagents inherit the parent model by default. To route by model family, add `subagents` to
+[`paj.json`](#shared-settings):
 
 ```json
 {
@@ -63,9 +69,11 @@ Subagents inherit the parent model by default. To route by model family, create
 Adjust the family rules to your models. Rules select the latest available child family on the same
 provider. Use `/subagent-model` in Pi to inspect the choice.
 
-The same `paj.json` holds optional `captain` and `voice` sections. Each addon validates its own
-section; Paj's model policy reads only `subagents`. Merge addon settings alongside existing sections
-rather than replacing the file with an addon example. The addons remain optional.
+## Shared settings
+
+Paj, Captain, and Voice use `~/.pi/agent/paj.json` by default, or `paj.json` in
+`PI_CODING_AGENT_DIR` if set. Merge the `subagents`, `captain`, or `voice` section you need,
+preserving the others. If the file is a declaratively managed symlink, edit its source.
 
 Older Paj extensions reject these additional sections. Upgrade the affected packages and restart
 Pi sessions when migrating the live file.
@@ -77,9 +85,10 @@ Pi sessions register automatically. Use `/agents all` to find agents,
 Agents can use `inspect_agent` to observe live progress without prompting the target. Access is
 ownership-checked; hidden reasoning and raw tool payloads are excluded. Visible text may still be
 sensitive and becomes part of the inspecting agent's model context. Explicitly enabled Captain may
-also observe another main's recorded child, without gaining control rights. Captain starts off on every
-session start, including resume and reload. Upgrade Paj CLI, both inspecting/target extensions, and
-Captain together; unsupported peers reject the added scope.
+also observe another main's recorded child, without gaining control rights. See
+[Captain mode](https://github.com/jlodenius/paj-captain#usage) for when it stays enabled. Upgrade the
+Paj CLI, the inspecting and target extensions, and Captain together; unsupported peers reject the
+added scope.
 
 Capability is recorded in private live registry state and rechecked around asynchronous reads. This
 uses Paj's existing same-OS-user trust boundary: it does not defend against a malicious same-user
@@ -94,6 +103,14 @@ paj --help
 ```
 
 Set `PAJ_PROJECT_DIRS` to comma-separated project search roots; the default is `~/Development`.
+
+### Shared runtime
+
+The Paj CLI and Pi extension use `$XDG_RUNTIME_DIR/paj` by default. To override it, set the same
+short, absolute, private `PAJ_RUNTIME_DIR` for all Pi sessions, CLI calls, and any services that use Paj.
+For an existing runtime upgrade to paged reads, see [the cutover steps below](#read-received-messages-in-pages).
+If you use browser control, follow [the paj-rc service setup notes](https://github.com/jlodenius/paj-rc#pair)
+so it uses the same runtime.
 
 If Pi reports that the editor socket path is too long, use a shorter shared private
 `PAJ_RUNTIME_DIR` for the editor bridge. Session discovery and messaging remain available even
@@ -144,8 +161,16 @@ not arbitrary filesystem edits or power-loss corruption.
 
 - [Agent communication](skills/paj/SKILL.md)
 - [Subagent workflow and model overrides](skills/paj-subagents/SKILL.md)
-- [Neovim integration](https://github.com/jlodenius/paj.nvim)
-- [Remote control from your phone or browser](https://github.com/jlodenius/paj-rc)
+## Companion projects
+
+- [paj-captain](https://github.com/jlodenius/paj-captain) delegates work to main Paj agents and
+  tracks assignments.
+- [paj-rc](https://github.com/jlodenius/paj-rc) observes and controls live main Pi sessions from a
+  private browser.
+- [paj.nvim](https://github.com/jlodenius/paj.nvim) sends editor context to Pi for questions,
+  explanations, and reviews.
+- [paj-voice](https://github.com/jlodenius/paj-voice) adds voice to Pi without requiring Paj, and can
+  speak summaries of Paj messages.
 
 ## Development
 
