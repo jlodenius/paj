@@ -32,9 +32,7 @@ Agents can use `inspect_agent` to observe live progress without prompting the ta
 ownership-checked; hidden reasoning and raw tool payloads are excluded. Visible text may still be
 sensitive and becomes part of the inspecting agent's model context. Explicitly enabled Captain may
 also observe another main's recorded child, without gaining control rights. See
-[Captain mode](https://github.com/jlodenius/paj-captain#usage) for its behavior. Upgrade the
-Paj CLI, the inspecting and target extensions, and Captain together; unsupported peers reject the
-added scope.
+[Captain mode](https://github.com/jlodenius/paj-captain#usage) for its behavior.
 
 Capability is recorded in private live registry state and rechecked around asynchronous reads. This
 uses Paj's existing same-OS-user trust boundary: it does not defend against a malicious same-user
@@ -93,14 +91,10 @@ never advances the cursor. `unindexed` means the recipient has no index; `reset`
 cursor no longer matches the index. `changed` covers an interrupted write or a detected change to
 message directories outside this version of Paj. `missing` and `invalid` report unavailable index
 records or inconsistent payloads. `oversized` means the next record will not fit the limits; the
-legacy commands can still read it, but this reader cannot continue past it. Invalid argument syntax
+`message pending` and `message history` can still read it, but paging cannot continue past it. Invalid argument syntax
 and I/O failures exit nonzero.
 
-For the upgrade to paged reads, move all Paj participants together to the new version and point
-`PAJ_RUNTIME_DIR` at the same new, empty private directory. Do not mix versions in one runtime.
-The feed starts at zero for each fresh registration. Nothing is migrated from the old runtime;
-its pending and archived messages stay there. Finish or explicitly reissue outstanding work as
-appropriate; a fresh cursor is not evidence that old work was handled.
+Use compatible Paj versions in a shared runtime. Each registration has its own feed.
 
 Paj does not expire archived messages or the index. External removal of retained records, an invalid
 index, or an interrupted indexed write can leave a gap; there is no automatic repair, skip, or

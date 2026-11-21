@@ -49,7 +49,7 @@ the first session.
 
 Paj, Captain, and Voice use `~/.pi/agent/paj.json` (or `paj.json` in `PI_CODING_AGENT_DIR`).
 Merge the sections you need without replacing the others. Edit the source of a declaratively
-managed symlink. Upgrade older extensions before adding new sections.
+managed symlink.
 See [subagent model defaults](docs/reference.md#model-defaults).
 
 ## Shared runtime
@@ -57,12 +57,6 @@ See [subagent model defaults](docs/reference.md#model-defaults).
 Paj defaults to `$XDG_RUNTIME_DIR/paj`. If you override it, use the same short, absolute,
 private `PAJ_RUNTIME_DIR` in Pi, the CLI, and any services that use Paj. For browser control,
 see [RC service setup](https://github.com/jlodenius/paj-rc#pair).
-
-### Read received messages in pages
-
-**Upgrading from before paged reads?** Upgrade all participants together and use a new, empty
-private runtime. Old messages stay in the old runtime; reconcile outstanding work before switching.
-See the [message read and cutover reference](docs/reference.md#read-received-messages-in-pages).
 
 ## Companion projects
 
