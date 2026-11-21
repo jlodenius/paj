@@ -1,30 +1,6 @@
-# Paj reference
+# Messaging and inspection
 
 [Back to setup](../README.md).
-
-## Model defaults
-
-Subagents inherit the parent model by default. To route by model family, add `subagents` to
-[`paj.json`](../README.md#shared-settings):
-
-```json
-{
-  "subagents": {
-    "model": {
-      "rules": [
-        { "parentFamily": "astra", "childFamily": "sol" },
-        { "parentFamily": "fable", "childFamily": "opus" }
-      ],
-      "provider": "same",
-      "version": "latest",
-      "fallback": "inherit"
-    }
-  }
-}
-```
-
-Adjust the family rules to your models. Rules select the latest available child family on the same
-provider. Use `/subagent-model` in Pi to inspect the choice.
 
 ## Live progress inspection
 
@@ -37,17 +13,6 @@ also observe another main's recorded child, without gaining control rights. See
 Capability is recorded in private live registry state and rechecked around asynchronous reads. This
 uses Paj's existing same-OS-user trust boundary: it does not defend against a malicious same-user
 shell or extension that can rewrite runtime state.
-
-## Project search roots
-
-Set `PAJ_PROJECT_DIRS` to comma-separated project search roots; the default is `~/Development`.
-
-## Editor bridge troubleshooting
-
-If Pi reports that the editor socket path is too long, use a shorter shared private
-`PAJ_RUNTIME_DIR` for the editor bridge. Session discovery and messaging remain available even
-when the editor bridge cannot start. JSON session listings omit `bridgeSocket` if no socket node
-exists at the registered path. A listed node is not a guarantee that a listener is responding.
 
 ## Look up one received message
 
@@ -91,7 +56,8 @@ never advances the cursor. `unindexed` means the recipient has no index; `reset`
 cursor no longer matches the index. `changed` covers an interrupted write or a detected change to
 message directories outside this version of Paj. `missing` and `invalid` report unavailable index
 records or inconsistent payloads. `oversized` means the next record will not fit the limits; the
-`message pending` and `message history` can still read it, but paging cannot continue past it. Invalid argument syntax
+`message pending` and `message history` can still read it, but paging cannot continue past it.
+Invalid argument syntax
 and I/O failures exit nonzero.
 
 Use compatible Paj versions in a shared runtime. Each registration has its own feed.
@@ -101,23 +67,3 @@ index, or an interrupted indexed write can leave a gap; there is no automatic re
 backfill. Readers should not treat a gap as caught up. Paj fails closed if it cannot initialize the
 index or mark it out of date before a message mutation. The index detects interrupted processes,
 not arbitrary filesystem edits or power-loss corruption.
-
-## Development
-
-```sh
-cargo fmt --check
-cargo test --locked
-cargo clippy --all-targets --all-features --locked -- -D warnings
-npm ci
-npm run typecheck
-npm test
-./tests/lifecycle-recovery.sh
-./tests/tmux-agent.sh
-```
-
-Run isolated live inspection checks with installed Pi and Paj:
-
-```sh
-PAJ_INSPECTION_PI_BIN=$(command -v pi) \
-  PAJ_INSPECTION_PAJ_BIN=$(command -v paj) npm test
-```
