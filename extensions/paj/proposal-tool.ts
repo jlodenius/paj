@@ -15,7 +15,8 @@ const proposalParameters = Type.Object({
       {
         title: Type.String({ description: "Short action title" }),
         description: Type.String({
-          description: "Complete description of the proposed unimplemented change",
+          description:
+            "Complete description of the proposed unimplemented change",
         }),
       },
       { additionalProperties: false },

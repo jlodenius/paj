@@ -54,6 +54,9 @@ export function requestPolicy(request: EditorRequest): string {
   ].join(" ");
 }
 
-export function isToolAllowed(request: EditorRequest, toolName: string): boolean {
+export function isToolAllowed(
+  request: EditorRequest,
+  toolName: string,
+): boolean {
   return request.kind === "acceptAction" || READ_ONLY_TOOLS.has(toolName);
 }

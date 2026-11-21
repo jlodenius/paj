@@ -18,13 +18,7 @@ test("renaming invokes the Paj CLI for the active session", async () => {
 
   assert.deepEqual(calls, [
     {
-      args: [
-        "--json",
-        "session",
-        "rename",
-        "session-id",
-        "reviewer",
-      ],
+      args: ["--json", "session", "rename", "session-id", "reviewer"],
       cwd: "/project",
     },
   ]);

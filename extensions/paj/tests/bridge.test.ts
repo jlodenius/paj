@@ -90,14 +90,17 @@ test("streams a correlated response without cancelling completed work", async ()
   let cancellations = 0;
   await withServer(
     actions({
-      sendRequest: (request) => prompts.push(request.kind === "query" ? request.query : request.kind),
+      sendRequest: (request) =>
+        prompts.push(request.kind === "query" ? request.query : request.kind),
       cancelRequest: () => cancellations++,
     }),
     async (socketPath, server) => {
       const socket = await open(socketPath);
       const eventsPromise = collect(socket);
       socket.write(request() + "\n");
-      await new Promise<void>((resolve) => socket.once("data", () => resolve()));
+      await new Promise<void>((resolve) =>
+        socket.once("data", () => resolve()),
+      );
       server.onMessageUpdate({
         assistantMessageEvent: { type: "text_delta", delta: "hel" },
       });
@@ -173,11 +176,10 @@ test("emits validated proposals atomically with generated unique IDs", async () 
     settle(server);
 
     const events = await eventsPromise;
-    assert.deepEqual(events.map((event) => event.event), [
-      "accepted",
-      "delta",
-      "complete",
-    ]);
+    assert.deepEqual(
+      events.map((event) => event.event),
+      ["accepted", "delta", "complete"],
+    );
     assert.deepEqual(events.at(-1)?.actions, submitted);
   });
 });
@@ -256,27 +258,40 @@ test("accepts a stored proposal exactly once without trusting client action text
   const dispatched: Array<{ kind: string; title?: string }> = [];
   await withServer(
     actions({
-      sendRequest: (request, action) => dispatched.push({ kind: request.kind, title: action?.title }),
+      sendRequest: (request, action) =>
+        dispatched.push({ kind: request.kind, title: action?.title }),
     }),
     async (socketPath, server) => {
       const querySocket = await open(socketPath);
       const queryEvents = collect(querySocket);
       querySocket.write(request() + "\n");
-      await new Promise<void>((resolve) => querySocket.once("data", () => resolve()));
-      const [proposal] = server.submitProposals([{ title: "Stored", description: "Trusted lookup" }]);
+      await new Promise<void>((resolve) =>
+        querySocket.once("data", () => resolve()),
+      );
+      const [proposal] = server.submitProposals([
+        { title: "Stored", description: "Trusted lookup" },
+      ]);
       settle(server);
       await queryEvents;
 
       const acceptedSocket = await open(socketPath);
       const acceptedEvents = collect(acceptedSocket);
-      acceptedSocket.write(request({ params: { kind: "acceptAction", actionId: proposal.id } }) + "\n");
-      await new Promise<void>((resolve) => acceptedSocket.once("data", () => resolve()));
+      acceptedSocket.write(
+        request({ params: { kind: "acceptAction", actionId: proposal.id } }) +
+          "\n",
+      );
+      await new Promise<void>((resolve) =>
+        acceptedSocket.once("data", () => resolve()),
+      );
       settle(server);
       await acceptedEvents;
 
       const replaySocket = await open(socketPath);
       const replayEvents = collect(replaySocket);
-      replaySocket.end(request({ params: { kind: "acceptAction", actionId: proposal.id } }) + "\n");
+      replaySocket.end(
+        request({ params: { kind: "acceptAction", actionId: proposal.id } }) +
+          "\n",
+      );
       const [replay] = await replayEvents;
       assert.equal(replay.code, "unknown_action");
     },
@@ -291,12 +306,16 @@ test("activates and cleans up the proposal tool across lifecycle outcomes", asyn
   await t.test("settled", async () => {
     const states: boolean[] = [];
     await withServer(
-      actions({ setRequestToolsActive: (request) => states.push(request !== undefined) }),
+      actions({
+        setRequestToolsActive: (request) => states.push(request !== undefined),
+      }),
       async (socketPath, server) => {
         const socket = await open(socketPath);
         const eventsPromise = collect(socket);
         socket.write(request() + "\n");
-        await new Promise<void>((resolve) => socket.once("data", () => resolve()));
+        await new Promise<void>((resolve) =>
+          socket.once("data", () => resolve()),
+        );
         settle(server);
         await eventsPromise;
       },
@@ -335,7 +354,9 @@ test("cancels exactly once when an accepted client disconnects", async () => {
     async (socketPath) => {
       const socket = await open(socketPath);
       socket.write(request() + "\n");
-      await new Promise<void>((resolve) => socket.once("data", () => resolve()));
+      await new Promise<void>((resolve) =>
+        socket.once("data", () => resolve()),
+      );
       const closed = new Promise<void>((resolve) =>
         socket.once("close", () => resolve()),
       );
@@ -376,10 +397,26 @@ test("rejects null, arrays, malformed JSON, and malformed IDs without dispatch",
 
 test("returns correlated errors for malformed editor requests", async (t) => {
   for (const [name, line, message] of [
-    ["method", request({ method: "cancel" }), "unsupported bridge method cancel"],
-    ["empty query", request({ params: { kind: "query", query: "  ", source } }), "query request is invalid"],
-    ["array params", request({ params: [] }), "editor request kind is required"],
-    ["unknown kind", request({ params: { kind: "prompt" } }), "unsupported editor request kind prompt"],
+    [
+      "method",
+      request({ method: "cancel" }),
+      "unsupported bridge method cancel",
+    ],
+    [
+      "empty query",
+      request({ params: { kind: "query", query: "  ", source } }),
+      "query request is invalid",
+    ],
+    [
+      "array params",
+      request({ params: [] }),
+      "editor request kind is required",
+    ],
+    [
+      "unknown kind",
+      request({ params: { kind: "prompt" } }),
+      "unsupported editor request kind prompt",
+    ],
   ]) {
     await t.test(name, async () => {
       await withServer(actions(), async (socketPath) => {

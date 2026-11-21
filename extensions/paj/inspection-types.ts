@@ -62,7 +62,11 @@ export interface InspectionSnapshot {
     truncated?: boolean;
     timestamp?: string;
   }[];
-  liveAssistant: { text: string; streaming: boolean; truncated?: boolean } | null;
+  liveAssistant: {
+    text: string;
+    streaming: boolean;
+    truncated?: boolean;
+  } | null;
   activeTools: { toolCallId: string; toolName: string; startedAt: string }[];
   truncated: boolean;
   limitations: string[];

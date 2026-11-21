@@ -27,9 +27,13 @@ hooks.deregister();
 
 type Item = Record<string, any>;
 
-async function harness(options: { child?: boolean; busy?: boolean; longBridgePath?: boolean } = {}) {
+async function harness(
+  options: { child?: boolean; busy?: boolean; longBridgePath?: boolean } = {},
+) {
   const directory = await mkdtemp(join(tmpdir(), "paj-integration-"));
-  const bridgeDirectory = options.longBridgePath ? join(directory, "private-".repeat(16)) : directory;
+  const bridgeDirectory = options.longBridgePath
+    ? join(directory, "private-".repeat(16))
+    : directory;
   if (options.longBridgePath) await mkdir(bridgeDirectory, { mode: 0o700 });
   const env = { ...process.env };
   process.env.PI_CODING_AGENT_DIR = directory;
@@ -203,7 +207,11 @@ async function harness(options: { child?: boolean; busy?: boolean; longBridgePat
     bus,
     external: () => {
       let api: Item | undefined;
-      bus.emit("paj:external:v1", { reply: (value: Item) => { api = value; } });
+      bus.emit("paj:external:v1", {
+        reply: (value: Item) => {
+          api = value;
+        },
+      });
       return api!;
     },
     calls,
@@ -303,12 +311,20 @@ test("messaging stays registered when the editor socket path cannot be bound", a
   const errors = t.mock.method(console, "error", () => undefined);
   const h = await harness({ longBridgePath: true });
   try {
-    h.setInbox([{ id: "received", kind: "update", from: { name: "child" }, text: "done" }]);
+    h.setInbox([
+      { id: "received", kind: "update", from: { name: "child" }, text: "done" },
+    ]);
     await h.poll();
     assert.deepEqual(h.messages[0]?.details.messageIds, ["received"]);
     assert.deepEqual(h.inbox(), []);
-    assert.ok(!h.calls.some(({ args }) => args[0] === "session" && args[1] === "unregister"));
-    const diagnostic = errors.mock.calls.find(({ arguments: [message] }) => message === "paj editor bridge unavailable");
+    assert.ok(
+      !h.calls.some(
+        ({ args }) => args[0] === "session" && args[1] === "unregister",
+      ),
+    );
+    const diagnostic = errors.mock.calls.find(
+      ({ arguments: [message] }) => message === "paj editor bridge unavailable",
+    );
     assert.match(String(diagnostic?.arguments[1]), /shorten PAJ_RUNTIME_DIR/);
   } finally {
     await h.close();
@@ -348,7 +364,14 @@ test("update-only delivery wakes the existing model only with an opt-in voice li
       arrivals.push(event);
       event.requestTurn();
     });
-    h.setInbox([{ id: "update", kind: "update", from: { name: "worker" }, text: "Capture discarded, not sent." }]);
+    h.setInbox([
+      {
+        id: "update",
+        kind: "update",
+        from: { name: "worker" },
+        text: "Capture discarded, not sent.",
+      },
+    ]);
     await h.poll();
     assert.equal(arrivals.length, 0);
     assert.equal(h.messages.length, 0);
@@ -364,7 +387,14 @@ test("update-only delivery wakes the existing model only with an opt-in voice li
     assert.equal(arrivals.length, 1);
     h.bus.removeAllListeners("paj:messages:delivering:v1");
     h.setIdle(true);
-    h.setInbox([{ id: "ordinary", kind: "update", from: { name: "worker" }, text: "Still working." }]);
+    h.setInbox([
+      {
+        id: "ordinary",
+        kind: "update",
+        from: { name: "worker" },
+        text: "Still working.",
+      },
+    ]);
     await h.poll();
     assert.equal(h.messages[1].delivery.triggerTurn, false);
   } finally {
@@ -621,9 +651,11 @@ test("inbox polling defers reserved external input at entry and after pending fe
   const h = await harness();
   try {
     const api = h.external();
-    h.setInbox([{ id: "inbox", kind: "request", from: { name: "peer" }, text: "work" }]);
-    const pendingCalls = () => h.calls.filter(call =>
-      call.args.includes("pending")).length;
+    h.setInbox([
+      { id: "inbox", kind: "request", from: { name: "peer" }, text: "work" },
+    ]);
+    const pendingCalls = () =>
+      h.calls.filter((call) => call.args.includes("pending")).length;
     const before = pendingCalls();
     assert.equal(api.tryReserve("browser"), true);
     await h.poll();
@@ -631,12 +663,17 @@ test("inbox polling defers reserved external input at entry and after pending fe
     assert.equal(h.messages.length, 0);
     assert.equal(h.inbox().length, 1);
     api.release("browser");
-    h.beforePendingReturns(() => { assert.equal(api.tryReserve("racing-browser"), true); });
+    h.beforePendingReturns(() => {
+      assert.equal(api.tryReserve("racing-browser"), true);
+    });
     await h.poll();
     assert.equal(pendingCalls(), before + 1);
     assert.equal(h.messages.length, 0);
     assert.equal(h.inbox().length, 1);
-    assert.equal(h.calls.some(call => call.args.includes("ack")), false);
+    assert.equal(
+      h.calls.some((call) => call.args.includes("ack")),
+      false,
+    );
     h.beforePendingReturns();
     api.release("racing-browser");
     await h.poll();

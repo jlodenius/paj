@@ -148,7 +148,9 @@ export class BridgeServer {
       throw new Error("paj_propose_changes requires an active bridge request");
     }
     if (active.proposals !== undefined) {
-      throw new Error("paj_propose_changes may only be called once per bridge request");
+      throw new Error(
+        "paj_propose_changes may only be called once per bridge request",
+      );
     }
     const proposals = validateProposals(value);
     const ids = new Set<string>();
@@ -395,8 +397,7 @@ function validateRequest(value: unknown): RequestValidation {
 }
 
 type EditorRequestValidation =
-  | { ok: true; request: EditorRequest }
-  | { ok: false; error: string };
+  { ok: true; request: EditorRequest } | { ok: false; error: string };
 
 function validateEditorRequest(value: unknown): EditorRequestValidation {
   if (!isRecord(value) || typeof value.kind !== "string") {
@@ -438,7 +439,10 @@ function validateEditorRequest(value: unknown): EditorRequestValidation {
     ) {
       return { ok: false, error: "followup request is invalid" };
     }
-    return { ok: true, request: { kind: "followup", question: value.question } };
+    return {
+      ok: true,
+      request: { kind: "followup", question: value.question },
+    };
   }
   if (value.kind === "acceptAction") {
     if (
@@ -498,17 +502,19 @@ function validateProposals(value: unknown): ProposalInput[] {
       !isRecord(item) ||
       typeof item.title !== "string" ||
       typeof item.description !== "string" ||
-      Object.keys(item).some(
-        (key) => key !== "title" && key !== "description",
-      )
+      Object.keys(item).some((key) => key !== "title" && key !== "description")
     ) {
       throw new Error(`paj_propose_changes action ${index + 1} is invalid`);
     }
     if (item.title.trim().length === 0) {
-      throw new Error(`paj_propose_changes action ${index + 1} title is required`);
+      throw new Error(
+        `paj_propose_changes action ${index + 1} title is required`,
+      );
     }
     if (Buffer.byteLength(item.title, "utf8") > 200) {
-      throw new Error(`paj_propose_changes action ${index + 1} title exceeds 200 bytes`);
+      throw new Error(
+        `paj_propose_changes action ${index + 1} title exceeds 200 bytes`,
+      );
     }
     if (item.description.trim().length === 0) {
       throw new Error(

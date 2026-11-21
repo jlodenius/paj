@@ -14,11 +14,14 @@ const encoder = new TextEncoder();
 
 function record(value: unknown): RecordValue | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as RecordValue
+    ? (value as RecordValue)
     : undefined;
 }
 
-function bounded(value: string, budget = MAX_INSPECTION_TEXT_BYTES): Projection {
+function bounded(
+  value: string,
+  budget = MAX_INSPECTION_TEXT_BYTES,
+): Projection {
   let text = "";
   let bytes = 2;
   for (const character of value) {
@@ -37,9 +40,12 @@ function visibleText(content: unknown): Projection {
   if (!Array.isArray(content)) return { text, truncated };
   for (const block of content) {
     const item = record(block);
-    const next = item?.type === "text" && typeof item.text === "string"
-      ? item.text
-      : item?.type === "image" ? "[image]" : "";
+    const next =
+      item?.type === "text" && typeof item.text === "string"
+        ? item.text
+        : item?.type === "image"
+          ? "[image]"
+          : "";
     if (!next) continue;
     const projected = bounded(text + next);
     text = projected.text;
@@ -56,7 +62,9 @@ function iso(value: unknown): string | undefined {
 }
 
 function toolName(value: unknown): string {
-  return typeof value === "string" && /^[\w.:-]{1,128}$/.test(value) ? value : "unknown";
+  return typeof value === "string" && /^[\w.:-]{1,128}$/.test(value)
+    ? value
+    : "unknown";
 }
 
 function project(entry: unknown, index: number): HistoryItem | undefined {
@@ -73,12 +81,18 @@ function project(entry: unknown, index: number): HistoryItem | undefined {
     projected = visibleText(message.content);
   } else if (message?.role === "toolResult") {
     role = "tool";
-    projected = { text: `${toolName(message.toolName)}: ${message.isError === true ? "failed" : "completed"}`, truncated: false };
+    projected = {
+      text: `${toolName(message.toolName)}: ${message.isError === true ? "failed" : "completed"}`,
+      truncated: false,
+    };
   } else {
     return undefined;
   }
   if (!projected.text && !projected.truncated) return undefined;
-  const id = bounded(typeof item.id === "string" ? item.id : `branch-${index}`, 256);
+  const id = bounded(
+    typeof item.id === "string" ? item.id : `branch-${index}`,
+    256,
+  );
   const timestamp = iso(message?.timestamp ?? item.timestamp);
   return {
     id: id.text,
@@ -89,14 +103,18 @@ function project(entry: unknown, index: number): HistoryItem | undefined {
   };
 }
 
-export function createInspectionView({ now = Date.now }: { now?: () => number } = {}) {
-  let live: (Projection & {
-    streaming: boolean;
-    timestamp?: string;
-    id?: string;
-    previousAssistantId?: string;
-    branchObserved: boolean;
-  }) | null = null;
+export function createInspectionView({
+  now = Date.now,
+}: { now?: () => number } = {}) {
+  let live:
+    | (Projection & {
+        streaming: boolean;
+        timestamp?: string;
+        id?: string;
+        previousAssistantId?: string;
+        branchObserved: boolean;
+      })
+    | null = null;
   let lastAssistantId: string | undefined;
   let branchObserved = false;
   let lastActivityAt: string | null = null;
@@ -127,7 +145,18 @@ export function createInspectionView({ now = Date.now }: { now?: () => number } 
         lastActivityAt = iso(now()) ?? lastActivityAt;
         return;
       }
-      if (!["agent_start", "message_start", "message_update", "message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(event.type)) return;
+      if (
+        ![
+          "agent_start",
+          "message_start",
+          "message_update",
+          "message_end",
+          "tool_execution_start",
+          "tool_execution_update",
+          "tool_execution_end",
+        ].includes(event.type)
+      )
+        return;
       lastActivityAt = iso(now()) ?? lastActivityAt;
       if (event.type.startsWith("message_")) {
         const message = record(event.message);
@@ -138,8 +167,12 @@ export function createInspectionView({ now = Date.now }: { now?: () => number } 
           streaming: event.type !== "message_end",
           previousAssistantId: lastAssistantId,
           branchObserved,
-          ...(iso(message.timestamp) ? { timestamp: iso(message.timestamp) } : {}),
-          ...(typeof message.id === "string" ? { id: bounded(message.id, 256).text } : {}),
+          ...(iso(message.timestamp)
+            ? { timestamp: iso(message.timestamp) }
+            : {}),
+          ...(typeof message.id === "string"
+            ? { id: bounded(message.id, 256).text }
+            : {}),
         };
       } else if (event.type.startsWith("tool_execution_")) {
         if (typeof event.toolCallId !== "string") return;
@@ -160,19 +193,41 @@ export function createInspectionView({ now = Date.now }: { now?: () => number } 
         }
       }
     },
-    snapshot(identity: InspectionSession, ctx: {
-      isIdle(): boolean;
-      sessionManager: { getSessionId(): string; getBranch(): readonly unknown[] };
-    }, limit = DEFAULT_INSPECTION_HISTORY): InspectionSnapshot {
-      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_INSPECTION_HISTORY) {
-        throw new Error(`Inspection limit must be an integer from 1 to ${MAX_INSPECTION_HISTORY}`);
+    snapshot(
+      identity: InspectionSession,
+      ctx: {
+        isIdle(): boolean;
+        sessionManager: {
+          getSessionId(): string;
+          getBranch(): readonly unknown[];
+        };
+      },
+      limit = DEFAULT_INSPECTION_HISTORY,
+    ): InspectionSnapshot {
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > MAX_INSPECTION_HISTORY
+      ) {
+        throw new Error(
+          `Inspection limit must be an integer from 1 to ${MAX_INSPECTION_HISTORY}`,
+        );
       }
       const sessionId = ctx.sessionManager.getSessionId();
       if (!identity.piSessionId || identity.piSessionId !== sessionId) {
         throw new Error("Inspection session identity changed");
       }
-      for (const value of [identity.id, identity.piSessionId, identity.role, identity.name, identity.projectRoot]) {
-        if (value !== undefined && (typeof value !== "string" || bounded(value, 2048).truncated)) {
+      for (const value of [
+        identity.id,
+        identity.piSessionId,
+        identity.role,
+        identity.name,
+        identity.projectRoot,
+      ]) {
+        if (
+          value !== undefined &&
+          (typeof value !== "string" || bounded(value, 2048).truncated)
+        ) {
           throw new Error("Invalid inspection identity");
         }
       }
@@ -187,10 +242,13 @@ export function createInspectionView({ now = Date.now }: { now?: () => number } 
         if (item.role === "assistant" && !latestAssistant) {
           latestAssistant = item;
           if (live && !live.streaming) {
-            persisted = live.id ? live.id === item.id : live.text === item.text && (
-              live.timestamp ? live.timestamp === item.timestamp
-                : live.branchObserved && live.previousAssistantId !== item.id
-            );
+            persisted = live.id
+              ? live.id === item.id
+              : live.text === item.text &&
+                (live.timestamp
+                  ? live.timestamp === item.timestamp
+                  : live.branchObserved &&
+                    live.previousAssistantId !== item.id);
           }
         }
         if (history.length < limit) history.unshift(item);
@@ -211,18 +269,34 @@ export function createInspectionView({ now = Date.now }: { now?: () => number } 
           piSessionId: sessionId,
           role: identity.role,
           ...(identity.name !== undefined ? { name: identity.name } : {}),
-          ...(identity.projectRoot !== undefined ? { projectRoot: identity.projectRoot } : {}),
+          ...(identity.projectRoot !== undefined
+            ? { projectRoot: identity.projectRoot }
+            : {}),
         },
         observedAt: iso(now()) ?? "1970-01-01T00:00:00.000Z",
         status: ctx.isIdle() ? "idle" : "busy",
         lastActivityAt,
         history,
-        liveAssistant: live ? { text: live.text, streaming: live.streaming, ...(live.truncated ? { truncated: true } : {}) } : null,
+        liveAssistant: live
+          ? {
+              text: live.text,
+              streaming: live.streaming,
+              ...(live.truncated ? { truncated: true } : {}),
+            }
+          : null,
         activeTools: Array.from(tools.values(), (tool) => ({ ...tool })),
-        truncated: truncated || history.some((item) => item.truncated) || Boolean(live?.truncated),
-        limitations: ["Only the active branch and visible text are included; reasoning, tool arguments and results are omitted."],
+        truncated:
+          truncated ||
+          history.some((item) => item.truncated) ||
+          Boolean(live?.truncated),
+        limitations: [
+          "Only the active branch and visible text are included; reasoning, tool arguments and results are omitted.",
+        ],
       };
-      while (encoder.encode(JSON.stringify(result)).length >= MAX_INSPECTION_SNAPSHOT_BYTES) {
+      while (
+        encoder.encode(JSON.stringify(result)).length >=
+        MAX_INSPECTION_SNAPSHOT_BYTES
+      ) {
         result.truncated = true;
         if (result.history.length) result.history.shift();
         else if (result.activeTools.length) result.activeTools.shift();

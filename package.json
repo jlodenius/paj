@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "format": "prettier --no-config --write --no-error-on-unmatched-pattern \"**/*.ts\"",
+    "format:check": "prettier --no-config --check --no-error-on-unmatched-pattern \"**/*.ts\"",
     "test": "node --test extensions/paj/tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -25,6 +27,7 @@
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^1.5.2",
     "@types/node": "^24.19.2",
+    "prettier": "3.10.1",
     "typebox": "^1.4.7",
     "typescript": "^5.9.3"
   }

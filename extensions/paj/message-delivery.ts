@@ -1,9 +1,5 @@
 export type MessageKind =
-  | "request"
-  | "question"
-  | "answer"
-  | "update"
-  | "result";
+  "request" | "question" | "answer" | "update" | "result";
 export type MessageDisposition = "actionable" | "update" | "stale";
 
 export interface PendingMessage {
