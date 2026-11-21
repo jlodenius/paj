@@ -47,7 +47,7 @@ fn project_search_requires_configured_roots_but_absolute_paths_still_work() {
 
     std::fs::write(
         default_agent.join("paj.json"),
-        r#"{"subagents": {}, "projects": {"roots": ["~/Development"]}}"#,
+        r#"{"subagents": {}, "projects": {"roots": ["~/Development/**"]}}"#,
     )
     .unwrap();
     let output = resolve("example", None);
@@ -59,7 +59,8 @@ fn project_search_requires_configured_roots_but_absolute_paths_still_work() {
     std::fs::create_dir_all(&custom_agent).unwrap();
     std::fs::write(
         custom_agent.join("paj.json"),
-        serde_json::to_vec(&serde_json::json!({ "projects": { "roots": [comma_root] } })).unwrap(),
+        serde_json::to_vec(&serde_json::json!({ "projects": { "roots": [comma_root.join("*")] } }))
+            .unwrap(),
     )
     .unwrap();
     let output = resolve("another-example", Some("~/custom-agent"));
@@ -77,6 +78,7 @@ fn invalid_project_settings_report_the_config_path() {
         r#"{"projects": {"roots": "~/src"}}"#,
         r#"{"projects": {"roots": ["relative"]}}"#,
         r#"{"projects": {"root": []}}"#,
+        r#"{"projects": {"roots": ["~/src/[a-z]"]}}"#,
         "not json",
     ] {
         std::fs::write(&path, config).unwrap();

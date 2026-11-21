@@ -33,10 +33,12 @@ Set `projects.roots` in [`paj.json`](../README.md#shared-settings) to resolve pr
 ```json
 {
   "projects": {
-    "roots": ["~/src", "/srv/projects"]
+    "roots": ["~/src/**", "/srv/projects/*", "~/dotfiles"]
   }
 }
 ```
 
-Use absolute paths or paths starting with `~/`. If roots are omitted or empty, Paj does not
-search any directories. Absolute project paths still work.
+Patterns use the same syntax as Captain's workspace allowlist: an absolute or `~/` path,
+`*` within one path component, and `**` for zero or more directory levels. A plain path matches
+only that directory. If roots are omitted or empty, name lookup is disabled; absolute project
+paths still work.

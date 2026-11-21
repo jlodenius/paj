@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -46,40 +47,19 @@ impl Project {
         if reference.is_empty() {
             return Err(ProjectError::EmptyReference);
         }
-        let roots = canonical_roots(roots);
         let reference_path = Path::new(reference);
-        let mut direct = BTreeSet::new();
-        if reference_path.is_absolute() && reference_path.is_dir() {
-            direct.insert(reference_path.canonicalize().map_err(|source| {
-                ProjectError::Canonicalize {
-                    path: reference_path.to_path_buf(),
-                    source,
-                }
-            })?);
+        if reference_path.is_absolute() {
+            return if reference_path.is_dir() {
+                Self::discover(reference_path)
+            } else {
+                Err(ProjectError::NotFound(reference.to_owned()))
+            };
         }
-        for root in &roots {
-            if root.file_name().is_some_and(|name| name == reference) {
-                direct.insert(root.clone());
-            }
-            let candidate = root.join(reference_path);
-            if candidate.is_dir() {
-                direct.insert(candidate.canonicalize().map_err(|source| {
-                    ProjectError::Canonicalize {
-                        path: candidate,
-                        source,
-                    }
-                })?);
-            }
+
+        let mut candidates = BTreeSet::new();
+        for root in roots {
+            find_matches(&root, reference_path, &mut candidates)?;
         }
-        let candidates = if direct.is_empty() {
-            let mut found = BTreeSet::new();
-            for root in &roots {
-                find_matches(root, root, reference_path, &mut found)?;
-            }
-            found
-        } else {
-            direct
-        };
         let projects = candidates
             .into_iter()
             .map(|path| Self::discover(&path))
@@ -147,6 +127,14 @@ fn project_search_roots() -> Result<Vec<PathBuf>, ProjectError> {
         .roots
         .into_iter()
         .map(|root| {
+            if root.as_os_str().as_encoded_bytes().iter().any(|byte| {
+                matches!(byte, b'?' | b'[' | b']' | b'{' | b'}') || byte.is_ascii_control()
+            }) {
+                return Err(configuration_error(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "projects.roots only supports * and ** globs, without control characters",
+                )));
+            }
             if root.is_absolute() {
                 Ok(root)
             } else if let Ok(tail) = root.strip_prefix("~") {
@@ -164,50 +152,101 @@ fn project_search_roots() -> Result<Vec<PathBuf>, ProjectError> {
         .collect()
 }
 
-fn canonical_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
-    roots
-        .into_iter()
-        .filter_map(|root| root.canonicalize().ok())
-        .filter(|root| root.is_dir())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
 fn find_matches(
-    root: &Path,
-    directory: &Path,
+    pattern: &Path,
     reference: &Path,
     found: &mut BTreeSet<PathBuf>,
 ) -> Result<(), ProjectError> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
+    let mut parts: Vec<OsString> = Vec::new();
+    for part in pattern.components() {
+        match part {
+            Component::Normal(value) => parts.push(value.to_owned()),
+            Component::ParentDir => {
+                parts.pop();
+            }
+            _ => {}
+        }
+    }
+    let first_glob = parts
+        .iter()
+        .position(|part| part.as_encoded_bytes().contains(&b'*'))
+        .unwrap_or(parts.len());
+    let prefix = parts[..first_glob]
+        .iter()
+        .fold(PathBuf::from("/"), |path, part| path.join(part));
+    let base = match prefix.canonicalize() {
+        Ok(base) if base.is_dir() => base,
+        Ok(_) => return Ok(()),
+        Err(error) if unsearchable(&error) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut pending = vec![(base, first_glob)];
+    let mut seen = BTreeSet::new();
+    while let Some((directory, index)) = pending.pop() {
+        if !seen.insert((directory.clone(), index)) {
             continue;
         }
-        let name = entry.file_name();
-        if [".git", "node_modules", ".direnv", "target"]
-            .iter()
-            .any(|pruned| name == *pruned)
-        {
+        let Some(part) = parts.get(index) else {
+            if directory.ends_with(reference) {
+                found.insert(directory);
+            }
             continue;
+        };
+        let recursive = part == "**";
+        if recursive {
+            pending.push((directory.clone(), index + 1));
         }
-        let path = entry.path();
-        let relative = path
-            .strip_prefix(root)
-            .expect("walked path should be under root");
-        if name == reference.as_os_str() || relative.ends_with(reference) {
-            found.insert(
-                path.canonicalize()
-                    .map_err(|source| ProjectError::Canonicalize {
-                        path: path.clone(),
-                        source,
-                    })?,
-            );
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if unsearchable(&error) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            if [".git", "node_modules", ".direnv", ".cache", "target"]
+                .iter()
+                .any(|pruned| name == *pruned)
+                || !(recursive || component_matches(part, &name))
+                || !entry.file_type()?.is_dir()
+            {
+                continue;
+            }
+            pending.push((entry.path(), if recursive { index } else { index + 1 }));
         }
-        find_matches(root, &path, reference, found)?;
     }
     Ok(())
+}
+
+fn unsearchable(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
+    )
+}
+
+fn component_matches(pattern: &OsStr, name: &OsStr) -> bool {
+    let pattern = pattern.as_encoded_bytes();
+    let name = name.as_encoded_bytes();
+    let (mut p, mut n) = (0, 0);
+    let mut retry = None;
+    while n < name.len() {
+        if pattern.get(p) == Some(&b'*') {
+            p += 1;
+            retry = Some((p, n));
+        } else if pattern.get(p) == Some(&name[n]) {
+            p += 1;
+            n += 1;
+        } else if let Some((after_star, matched)) = retry {
+            n = matched + 1;
+            p = after_star;
+            retry = Some((p, n));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|byte| *byte == b'*')
 }
 
 fn git_root(cwd: &Path) -> Option<PathBuf> {
@@ -296,7 +335,7 @@ mod tests {
         let project = directory.path().join("teams/example");
         std::fs::create_dir_all(&project).expect("project should be created");
 
-        let resolved = Project::resolve_in("example", vec![directory.path().to_path_buf()])
+        let resolved = Project::resolve_in("example", vec![directory.path().join("**")])
             .expect("exact project should resolve");
 
         assert_eq!(
@@ -306,12 +345,41 @@ mod tests {
     }
 
     #[test]
+    fn exact_and_wildcard_patterns_match_only_their_directory_levels() {
+        let directory = tempdir().unwrap();
+        let team = directory.path().join("team-a");
+        let project = team.join("example");
+        std::fs::create_dir_all(&project).unwrap();
+
+        assert!(Project::resolve_in("example", vec![team.clone()]).is_err());
+        assert_eq!(
+            Project::resolve_in("team-a", vec![team.clone()])
+                .unwrap()
+                .root,
+            team
+        );
+        assert!(Project::resolve_in("example", vec![directory.path().join("*")]).is_err());
+        assert_eq!(
+            Project::resolve_in("example", vec![directory.path().join("team-*/*")])
+                .unwrap()
+                .root,
+            project
+        );
+        assert_eq!(
+            Project::resolve_in("team-a", vec![team.join("**")])
+                .unwrap()
+                .root,
+            team
+        );
+    }
+
+    #[test]
     fn resolve_reports_ambiguous_exact_names() {
         let directory = tempdir().expect("temporary directory should be created");
         std::fs::create_dir_all(directory.path().join("one/example")).expect("first should exist");
         std::fs::create_dir_all(directory.path().join("two/example")).expect("second should exist");
 
-        let result = Project::resolve_in("example", vec![directory.path().to_path_buf()]);
+        let result = Project::resolve_in("example", vec![directory.path().join("**")]);
 
         assert!(matches!(result, Err(super::ProjectError::Ambiguous { .. })));
     }
@@ -327,8 +395,8 @@ mod tests {
         let resolved = Project::resolve_in(
             "example",
             vec![
-                directory.path().to_path_buf(),
-                directory.path().join("group"),
+                directory.path().join("**"),
+                directory.path().join("group/*"),
             ],
         )
         .expect("overlapping roots should deduplicate");
@@ -340,14 +408,14 @@ mod tests {
     }
 
     #[test]
-    fn direct_relative_suffix_takes_precedence_over_recursive_names() {
+    fn a_qualified_reference_matches_the_path_suffix() {
         let directory = tempdir().expect("temporary directory should be created");
         let direct = directory.path().join("team/example");
         std::fs::create_dir_all(&direct).expect("direct project should exist");
         std::fs::create_dir_all(directory.path().join("other/example"))
             .expect("other project should exist");
 
-        let resolved = Project::resolve_in("team/example", vec![directory.path().to_path_buf()])
+        let resolved = Project::resolve_in("team/example", vec![directory.path().join("**")])
             .expect("direct suffix should resolve");
 
         assert_eq!(

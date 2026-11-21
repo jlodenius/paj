@@ -31,7 +31,7 @@ export PAJ_RUNTIME_DIR="$runtime"
 export PI_CODING_AGENT_DIR="$runtime/agent"
 mkdir -p "$PI_CODING_AGENT_DIR"
 python3 -c 'import json, sys; print(json.dumps({"projects": {"roots": sys.argv[1:]}}))' \
-  "$projects" "$projects/group" >"$PI_CODING_AGENT_DIR/paj.json"
+  "$projects/**" "$projects/group/*" >"$PI_CODING_AGENT_DIR/paj.json"
 export PAJ_PI_SESSION_ID=parent-test
 export PAJ_PI_SESSION_PID=$$
 helper=$root/skills/paj-subagents/scripts/tmux-agent
