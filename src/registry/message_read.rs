@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    INBOX_DIRECTORY, Message, Registry, RegistryError, set_private_directory_permissions,
-    set_private_file_permissions, write_json_atomically,
+    INBOX_DIRECTORY, Message, Registry, RegistryError, optional, read_at_most,
+    set_private_directory_permissions, set_private_file_permissions, write_json_atomically,
 };
 
 pub const MAX_PAGE_MESSAGES: u16 = 128;
@@ -438,23 +438,6 @@ fn unavailable_index(resuming: bool) -> MessagePage {
         },
         None,
     )
-}
-
-fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-fn read_at_most(file: &mut File, limit: usize) -> io::Result<Option<Vec<u8>>> {
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let mut bytes = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    Ok((bytes.len() <= limit).then_some(bytes))
 }
 
 #[cfg(test)]

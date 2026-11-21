@@ -1,5 +1,6 @@
 use std::env;
 use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, SystemTimeError, UNIX_EPOCH};
 
@@ -549,6 +550,56 @@ impl Registry {
         read_message_directory(&directory)
     }
 
+    /// Look up exactly one recipient's message without modifying the inbox or archive.
+    pub fn get_message(&self, recipient: Uuid, id: Uuid) -> Result<Option<Message>, RegistryError> {
+        let filename = format!("{id}.json");
+        let pending = self.open_pending_message(recipient, &filename)?;
+        // All archive transitions rename the file from inbox to archive. Open the inbox
+        // first: either its file handle survives the move, or the next open sees the archive.
+        let mut file = match pending {
+            Some(file) => file,
+            None => match open_message(&self.archive_dir(recipient).join(filename))? {
+                Some(file) => file,
+                None => return Ok(None),
+            },
+        };
+        const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
+        let bytes = read_at_most(&mut file, MAX_INPUT_BYTES)?.ok_or_else(|| {
+            RegistryError::Protocol(format!("message {id} exceeds the lookup input limit"))
+        })?;
+        let message = serde_json::from_slice::<Message>(&bytes)?;
+        if message.to != recipient || message.id != id {
+            return Err(RegistryError::Protocol(format!(
+                "stored message does not match recipient {recipient} and message {id}"
+            )));
+        }
+        Ok(Some(message))
+    }
+
+    fn open_pending_message(&self, recipient: Uuid, filename: &str) -> io::Result<Option<File>> {
+        let Some(projects) = optional(fs::read_dir(self.root.join("projects")))? else {
+            return Ok(None);
+        };
+        let recipient = recipient.to_string();
+        for project in projects {
+            let project = project?;
+            if !optional(project.metadata())?.is_some_and(|metadata| metadata.is_dir()) {
+                continue;
+            }
+            let path = project.path().join("sessions").join(&recipient);
+            if let Some(metadata) = optional(fs::metadata(&path))? {
+                if !metadata.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "expected a recipient session directory",
+                    ));
+                }
+                return open_message(&path.join(INBOX_DIRECTORY).join(filename));
+            }
+        }
+        Ok(None)
+    }
+
     fn archive_dir(&self, session_id: Uuid) -> PathBuf {
         self.root
             .join(ARCHIVE_DIRECTORY)
@@ -709,6 +760,35 @@ pub(crate) fn validate_model(model: &str) -> Result<(), RegistryError> {
         return Err(RegistryError::InvalidModel);
     }
     Ok(())
+}
+
+fn open_message(path: &Path) -> io::Result<Option<File>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => optional(File::open(path)),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a regular message file",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_at_most(file: &mut File, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() <= limit).then_some(bytes))
 }
 
 fn read_message_directory(directory: &Path) -> Result<Vec<Message>, RegistryError> {

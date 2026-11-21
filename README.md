@@ -117,6 +117,22 @@ If Pi reports that the editor socket path is too long, use a shorter shared priv
 when the editor bridge cannot start. JSON session listings omit `bridgeSocket` if no socket node
 exists at the registered path. A listed node is not a guarantee that a listener is responding.
 
+### Look up one received message
+
+```sh
+paj --json message get <recipient-paj-uuid> <message-uuid>
+```
+
+Both arguments must be full UUIDs. The command looks only for that message in the specified Paj
+registration's inbox and archive, including acknowledged and superseded records that are still
+retained. It uses the same private runtime and same-OS-user access as `message pending` and
+`message history`. It does not acknowledge messages, modify the runtime, or require a message index.
+
+The command always emits one compact JSON line on success: `{"status":"ok","message":{...}}` for a
+match, or `{"status":"not-found"}` if neither location has the record. Both exit 0. Invalid arguments,
+I/O errors, invalid records, or records exceeding the 2 MiB input or 1 MiB response limit exit
+nonzero without a JSON result. The response limit includes the trailing newline.
+
 ### Read received messages in pages
 
 ```sh

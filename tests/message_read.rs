@@ -86,6 +86,20 @@ impl Fixture {
             .unwrap()
     }
 
+    fn inbox(&self) -> PathBuf {
+        self.runtime
+            .path()
+            .join("projects")
+            .join(&self.project.id)
+            .join("sessions")
+            .join(self.recipient.id.to_string())
+            .join("inbox")
+    }
+
+    fn get(&self, id: Uuid) -> Output {
+        self.command(&["get", &self.recipient.id.to_string(), &id.to_string()])
+    }
+
     fn archive(&self) -> PathBuf {
         self.runtime
             .path()
@@ -234,7 +248,215 @@ fn read_is_recipient_scoped_and_does_not_initialize_runtime() {
 }
 
 #[test]
-fn preupgrade_records_are_readable_only_through_legacy_commands() {
+fn get_reads_one_pending_or_archived_record_without_acknowledging_it() {
+    let f = Fixture::new();
+    let sent = f
+        .registry
+        .send_message_with_options(
+            f.sender.id,
+            &f.recipient.id.to_string(),
+            "exact record".into(),
+            MessageOptions {
+                kind: MessageKind::Question,
+                task_id: Some("task-1".into()),
+                ..MessageOptions::default()
+            },
+        )
+        .unwrap();
+    let recipient = f.recipient.id.to_string();
+    let id = sent.id.to_string();
+    let expected = serde_json::json!({"status": "ok", "message": sent});
+    assert_eq!(page(f.command(&["get", &recipient, &id])), expected);
+    assert_eq!(
+        f.registry
+            .pending_messages(f.recipient.id)
+            .unwrap()
+            .as_slice(),
+        std::slice::from_ref(&sent)
+    );
+    f.registry
+        .acknowledge_message(f.recipient.id, sent.id)
+        .unwrap();
+    assert_eq!(page(f.command(&["get", &recipient, &id])), expected);
+    f.registry.unregister(f.recipient.id).unwrap();
+    assert_eq!(page(f.command(&["get", &recipient, &id])), expected);
+}
+
+#[test]
+fn get_distinguishes_absence_from_bad_ids_and_does_not_initialize_the_runtime() {
+    let f = Fixture::new();
+    let sent = f.send("recipient only");
+    let recipient = f.recipient.id.to_string();
+    let id = sent.id.to_string();
+    let not_found = serde_json::json!({"status": "not-found"});
+    for scope in [f.sender.id, Uuid::now_v7()] {
+        assert_eq!(
+            page(f.command(&["get", &scope.to_string(), &id])),
+            not_found
+        );
+    }
+    assert_eq!(page(f.get(Uuid::now_v7())), not_found);
+    f.registry
+        .acknowledge_message(f.recipient.id, sent.id)
+        .unwrap();
+    assert_eq!(
+        page(f.command(&["get", &f.sender.id.to_string(), &id])),
+        not_found
+    );
+    let missing_runtime = f.runtime.path().join("not-created");
+    assert_eq!(
+        page(command(&missing_runtime, &["get", &recipient, &id])),
+        not_found
+    );
+    assert!(!missing_runtime.exists());
+    for args in [["get", "recipient", &id], ["get", &recipient, &id[..8]]] {
+        let output = f.command(&args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn get_does_not_lose_a_message_during_ack_supersession_or_unregister() {
+    use ArchiveTransition::*;
+    enum ArchiveTransition {
+        Ack,
+        Supersede,
+        Unregister,
+    }
+
+    let f = Fixture::new();
+    for transition in [Ack, Supersede, Unregister] {
+        let sent = f.send("in flight");
+        let barrier = Barrier::new(2);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                match transition {
+                    Ack => f
+                        .registry
+                        .acknowledge_message(f.recipient.id, sent.id)
+                        .unwrap(),
+                    Supersede => {
+                        f.registry
+                            .send_message_with_options(
+                                f.sender.id,
+                                &f.recipient.id.to_string(),
+                                "replacement".into(),
+                                MessageOptions {
+                                    kind: MessageKind::Update,
+                                    supersedes: Some(sent.id),
+                                    ..MessageOptions::default()
+                                },
+                            )
+                            .unwrap();
+                    }
+                    Unregister => {
+                        f.registry.unregister(f.recipient.id).unwrap();
+                    }
+                }
+            });
+            barrier.wait();
+            let expected = serde_json::json!({"status": "ok", "message": sent});
+            for _ in 0..8 {
+                assert_eq!(page(f.get(sent.id)), expected);
+            }
+        });
+    }
+}
+
+#[test]
+fn get_ignores_unrelated_records_and_does_not_depend_on_the_index() {
+    let f = Fixture::new();
+    let archived = f.send("archived");
+    f.registry
+        .acknowledge_message(f.recipient.id, archived.id)
+        .unwrap();
+    let pending = f.send("pending");
+    fs::remove_dir_all(f.index()).unwrap();
+    fs::remove_file(f.runtime.path().join(".protocol.lock")).unwrap();
+    for directory in [f.inbox(), f.archive()] {
+        fs::write(
+            directory.join(format!("{}.json", Uuid::now_v7())),
+            b"invalid JSON",
+        )
+        .unwrap();
+    }
+    for message in [archived, pending] {
+        assert_eq!(
+            page(f.get(message.id)),
+            serde_json::json!({"status": "ok", "message": message})
+        );
+    }
+    assert!(!f.index().exists());
+    assert!(!f.runtime.path().join(".protocol.lock").exists());
+}
+
+#[test]
+fn get_rejects_invalid_target_records_and_enforces_both_byte_limits() {
+    let f = Fixture::new();
+    let sent = f.send("original");
+    let path = f.inbox().join(format!("{}.json", sent.id));
+    let mut message = serde_json::to_value(&sent).unwrap();
+    for (field, wrong) in [("id", f.sender.id), ("to", f.sender.id)] {
+        let original = message[field].clone();
+        message[field] = serde_json::json!(wrong);
+        fs::write(&path, serde_json::to_vec(&message).unwrap()).unwrap();
+        assert_lookup_error(f.get(sent.id), "stored message does not match");
+        message[field] = original;
+    }
+    fs::write(&path, b"invalid JSON").unwrap();
+    assert_lookup_error(f.get(sent.id), "expected value");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert_lookup_error(f.get(sent.id), "expected a regular message file");
+    fs::remove_dir(&path).unwrap();
+
+    let mut exact = sent.clone();
+    exact.text.clear();
+    let overhead = serde_json::to_vec(&serde_json::json!({"status": "ok", "message": exact}))
+        .unwrap()
+        .len()
+        + 1;
+    exact.text = "x".repeat(MAX_PAGE_BYTES - overhead);
+    fs::write(&path, serde_json::to_vec(&exact).unwrap()).unwrap();
+    let output = f.get(sent.id);
+    assert_eq!(output.stdout.len(), MAX_PAGE_BYTES);
+    assert_eq!(page(output)["message"]["text"], exact.text);
+    exact.text.push('x');
+    fs::write(&path, serde_json::to_vec(&exact).unwrap()).unwrap();
+    assert_lookup_error(f.get(sent.id), "lookup response limit");
+
+    // Extending a valid JSON record with spaces exercises the raw-read cap independently.
+    let mut padded = serde_json::to_vec(&sent).unwrap();
+    padded.resize(2 * 1024 * 1024, b' ');
+    fs::write(&path, &padded).unwrap();
+    assert_eq!(page(f.get(sent.id))["message"]["id"], sent.id.to_string());
+    padded.push(b' ');
+    fs::write(&path, &padded).unwrap();
+    assert_lookup_error(f.get(sent.id), "lookup input limit");
+
+    let sessions = f
+        .runtime
+        .path()
+        .join("projects")
+        .join(&f.project.id)
+        .join("sessions");
+    fs::remove_dir_all(&sessions).unwrap();
+    fs::write(&sessions, b"not a directory").unwrap();
+    let output = f.get(sent.id);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+}
+
+fn assert_lookup_error(output: Output, text: &str) {
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains(text));
+}
+
+#[test]
+fn preupgrade_records_are_not_promoted_into_the_paged_feed() {
     let f = Fixture::new();
     fs::remove_dir_all(f.index()).unwrap();
     let previous = f.send("legacy");

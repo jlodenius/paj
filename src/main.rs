@@ -217,6 +217,8 @@ enum MessageCommands {
         #[arg(long, default_value_t = MAX_PAGE_MESSAGES, value_parser = clap::value_parser!(u16).range(1..=i64::from(MAX_PAGE_MESSAGES)))]
         limit: u16,
     },
+    /// Read one message by exact recipient and message UUIDs (always JSON).
+    Get { recipient: Uuid, message: Uuid },
     /// Acknowledge and archive a pending message.
     Ack { session: Uuid, message: Uuid },
 }
@@ -254,7 +256,10 @@ fn main() -> Result<()> {
             run_session_command(&Registry::from_environment()?, command, cli.json)
         }
         Commands::Message { command } => {
-            let registry = if matches!(command, MessageCommands::Read { .. }) {
+            let registry = if matches!(
+                command,
+                MessageCommands::Read { .. } | MessageCommands::Get { .. }
+            ) {
                 Registry::read_only_from_environment()?
             } else {
                 Registry::from_environment()?
@@ -528,6 +533,28 @@ fn run_message_command(registry: &Registry, command: MessageCommands, json: bool
         } => {
             let page = registry.read_message_page(session, after.as_deref(), limit)?;
             println!("{}", serde_json::to_string(&page)?);
+            Ok(())
+        }
+        MessageCommands::Get { recipient, message } => {
+            const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+            #[derive(Serialize)]
+            #[serde(tag = "status", rename_all = "kebab-case")]
+            enum Lookup<'a> {
+                Ok { message: &'a Message },
+                NotFound,
+            }
+
+            let result = registry.get_message(recipient, message)?;
+            let response = serde_json::to_string(&match result.as_ref() {
+                Some(message) => Lookup::Ok { message },
+                None => Lookup::NotFound,
+            })?;
+            anyhow::ensure!(
+                response.len() < MAX_RESPONSE_BYTES,
+                "message {message} exceeds the lookup response limit"
+            );
+            println!("{response}");
             Ok(())
         }
         MessageCommands::Ack { session, message } => {
