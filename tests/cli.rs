@@ -94,6 +94,75 @@ fn invalid_project_settings_report_the_config_path() {
 }
 
 #[test]
+fn heartbeat_refreshes_branch_without_replacing_the_session() {
+    let runtime = tempdir_in("/tmp").unwrap();
+    let project = tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(project.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+    };
+    git(&["init", "-b", "before"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "root",
+    ]);
+
+    let session = |args: &[&str]| {
+        let output = paj()
+            .current_dir(project.path())
+            .env("PAJ_RUNTIME_DIR", runtime.path())
+            .args(["--json", "session"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        serde_json::from_slice::<Session>(&output.stdout).unwrap()
+    };
+    let initial = session(&["register", "--pid", &std::process::id().to_string()]);
+    assert_eq!(initial.branch.as_deref(), Some("before"));
+    let id = initial.id.to_string();
+
+    git(&["switch", "-c", "after"]);
+    let updated = session(&["heartbeat", &id]);
+    assert_eq!(updated.branch.as_deref(), Some("after"));
+    assert_eq!(updated.id, initial.id);
+    assert_eq!(updated.started_at_ms, initial.started_at_ms);
+
+    std::fs::rename(
+        project.path().join(".git"),
+        project.path().join("saved-git"),
+    )
+    .unwrap();
+    assert_eq!(
+        session(&["heartbeat", &id]).branch.as_deref(),
+        Some("after")
+    );
+    std::fs::rename(
+        project.path().join("saved-git"),
+        project.path().join(".git"),
+    )
+    .unwrap();
+
+    git(&["switch", "--detach"]);
+    assert_eq!(session(&["heartbeat", &id]).branch, None);
+    git(&["switch", "before"]);
+    assert_eq!(
+        session(&["heartbeat", &id]).branch.as_deref(),
+        Some("before")
+    );
+}
+
+#[test]
 fn register_outputs_session_as_json() {
     let runtime = tempdir_in("/tmp").expect("short runtime directory should be created");
     let project = tempdir().expect("project directory should be created");

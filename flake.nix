@@ -21,6 +21,7 @@
         src = self;
 
         cargoLock.lockFile = ./Cargo.lock;
+        nativeCheckInputs = [pkgs.git];
         propagatedBuildInputs = [
           pkgs.python3
           pkgs.tmux

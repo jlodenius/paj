@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::project::Project;
+use crate::project::{Project, git_branch};
 use crate::subagent::{SpawnStore, TaskState};
 
 mod message_read;
@@ -204,6 +204,9 @@ impl Registry {
         let lock = open_lock(&session_dir)?;
         lock.lock_exclusive()?;
         let mut session = read_session(&session_dir)?;
+        if let Ok(branch) = git_branch(&session.project_root) {
+            session.branch = branch;
+        }
         session.last_heartbeat_ms = now_ms()?;
         write_json_atomically(&session_dir.join(METADATA_FILE), &session)?;
         Ok(session)

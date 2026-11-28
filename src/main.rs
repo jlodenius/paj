@@ -1,13 +1,12 @@
 use std::env;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use paj::bridge::{BridgeClient, BridgeEvent, EditorRequest, bridge_is_available};
-use paj::project::Project;
+use paj::project::{Project, git_branch};
 use paj::registry::{
     MAX_PAGE_MESSAGES, Message, MessageKind, MessageOptions, Registration, Registry, Session,
 };
@@ -393,7 +392,7 @@ fn run_session_command(registry: &Registry, command: SessionCommands, json: bool
                 role,
                 parent_pi_session_id,
                 task,
-                branch: git_branch(&project.root),
+                branch: git_branch(&project.root).ok().flatten(),
                 cwd: cwd
                     .canonicalize()
                     .context("failed to resolve working directory")?,
@@ -652,21 +651,6 @@ fn read_request(
         _ => unreachable!("clap prevents conflicting request sources"),
     };
     Ok(serde_json::from_str(&encoded)?)
-}
-
-fn git_branch(root: &Path) -> Option<String> {
-    let output = Command::new("git")
-        .args(["branch", "--show-current"])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-
-    let branch = String::from_utf8(output.stdout).ok()?;
-    let branch = branch.trim();
-    (!branch.is_empty()).then(|| branch.to_owned())
 }
 
 fn print_sessions(sessions: &[Session], json: bool, empty_message: &str) -> Result<()> {

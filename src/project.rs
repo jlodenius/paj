@@ -1,12 +1,26 @@
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub fn git_branch(root: &Path) -> io::Result<Option<String>> {
+    let output = Command::new("git")
+        .args(["branch", "--show-current"])
+        .current_dir(root)
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("git branch failed"));
+    }
+
+    let branch = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+    let branch = branch.trim();
+    Ok((!branch.is_empty()).then(|| branch.to_owned()))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Project {
